@@ -162,14 +162,20 @@ describe('buildTodayTotals', () => {
     expect(buildTodayTotals({ ...empty, sleep: sleeps }, yesterday, now).sleepSeconds).toBe(3600)
   })
 
-  it('keeps sleeps more than a short waking apart on their own days', () => {
+  it('chains sleeps up to an hour apart, and keeps further ones on their own days', () => {
     const range = { start: new Date('2026-10-08T22:00:00.000Z'), end: new Date('2026-10-09T22:00:00.000Z') }
     const now = new Date('2026-10-09T08:00:00.000Z')
-    const sleeps = [
+    const hourApart = [
       sleep('2026-10-08T18:00:00.000Z', '2026-10-08T20:00:00.000Z'),
       sleep('2026-10-08T21:00:00.000Z', '2026-10-09T04:00:00.000Z'),
     ]
-    expect(buildTodayTotals({ ...empty, sleep: sleeps }, range, now).sleepSeconds).toBe(7 * 3600)
+    expect(buildTodayTotals({ ...empty, sleep: hourApart }, range, now).sleepSeconds).toBe(9 * 3600)
+
+    const furtherApart = [
+      sleep('2026-10-08T18:00:00.000Z', '2026-10-08T20:00:00.000Z'),
+      sleep('2026-10-08T21:01:00.000Z', '2026-10-09T04:00:00.000Z'),
+    ]
+    expect(buildTodayTotals({ ...empty, sleep: furtherApart }, range, now).sleepSeconds).toBe(6 * 3600 + 59 * 60)
   })
 
   it('counts a sleep chained to one still running, up to now', () => {

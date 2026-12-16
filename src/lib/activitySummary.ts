@@ -35,7 +35,7 @@ function isInRange(iso: string, range: DateRange): boolean {
  * Longest awake gap between two sleeps that still makes them one stretch: a brief waking in the
  * night (or a sleep logged in two parts, 20:00–22:00 then 22:00–06:00) is one night.
  */
-export const SLEEP_CHAIN_GAP_MS = 15 * 60 * 1000
+export const SLEEP_CHAIN_GAP_MS = 60 * 60 * 1000
 
 function sleepEndMs(entry: SleepEntry, now: Date): number {
   return entry.endedAt ? new Date(entry.endedAt).getTime() : now.getTime()
