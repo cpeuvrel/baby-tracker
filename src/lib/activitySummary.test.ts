@@ -144,4 +144,41 @@ describe('buildTodayTotals', () => {
 
     expect(totals).toEqual({ bottleMl: 120, sleepSeconds: 4 * 3600 + 30 * 60, diapers: 1 })
   })
+
+  it('counts back-to-back sleeps together, on the day the last one ends', () => {
+    // Paris day of 2026-10-09; 20:00–22:00 then 22:00–06:00 the night before is ten hours today.
+    const range = { start: new Date('2026-10-08T22:00:00.000Z'), end: new Date('2026-10-09T22:00:00.000Z') }
+    const now = new Date('2026-10-09T08:00:00.000Z')
+    const sleeps = [
+      sleep('2026-10-08T18:00:00.000Z', '2026-10-08T20:00:00.000Z'),
+      sleep('2026-10-08T20:00:00.000Z', '2026-10-09T04:00:00.000Z'),
+      // An afternoon nap the day before, well apart: still yesterday's.
+      sleep('2026-10-08T12:00:00.000Z', '2026-10-08T13:00:00.000Z'),
+    ]
+    const totals = buildTodayTotals({ ...empty, sleep: sleeps }, range, now)
+    expect(totals.sleepSeconds).toBe(10 * 3600)
+
+    const yesterday = { start: new Date('2026-10-07T22:00:00.000Z'), end: range.start }
+    expect(buildTodayTotals({ ...empty, sleep: sleeps }, yesterday, now).sleepSeconds).toBe(3600)
+  })
+
+  it('keeps sleeps more than a short waking apart on their own days', () => {
+    const range = { start: new Date('2026-10-08T22:00:00.000Z'), end: new Date('2026-10-09T22:00:00.000Z') }
+    const now = new Date('2026-10-09T08:00:00.000Z')
+    const sleeps = [
+      sleep('2026-10-08T18:00:00.000Z', '2026-10-08T20:00:00.000Z'),
+      sleep('2026-10-08T21:00:00.000Z', '2026-10-09T04:00:00.000Z'),
+    ]
+    expect(buildTodayTotals({ ...empty, sleep: sleeps }, range, now).sleepSeconds).toBe(7 * 3600)
+  })
+
+  it('counts a sleep chained to one still running, up to now', () => {
+    const range = { start: new Date('2026-10-08T22:00:00.000Z'), end: new Date('2026-10-09T22:00:00.000Z') }
+    const now = new Date('2026-10-09T01:00:00.000Z')
+    const sleeps = [
+      sleep('2026-10-08T18:00:00.000Z', '2026-10-08T20:00:00.000Z'),
+      sleep('2026-10-08T20:05:00.000Z', null),
+    ]
+    expect(buildTodayTotals({ ...empty, sleep: sleeps }, range, now).sleepSeconds).toBe(2 * 3600 + 4 * 3600 + 55 * 60)
+  })
 })

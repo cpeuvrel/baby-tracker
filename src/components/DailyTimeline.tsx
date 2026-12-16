@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useHousehold } from '../contexts/HouseholdContext'
 import { useDayTimeline } from '../hooks/useDayTimeline'
 import { useNow } from '../hooks/useNow'
-import { sleepSecondsInRange } from '../lib/activitySummary'
+import { countedSleepSeconds } from '../lib/activitySummary'
 import { computeFeedingStats } from '../lib/aggregations'
 import { formatDuration } from '../lib/duration'
 import {
@@ -76,10 +76,8 @@ export function DailyTimeline({ date, title = 'Today', visibleKinds }: DailyTime
   // Like everywhere else, a sleep counts whole on the day the baby woke up (a running one up to
   // now): last night is in this morning's total, though it is listed under the day it started.
   const day = dayRange(referenceDate)
-  const countedSleepSeconds = loadedSleeps
-    .map((entry) => sleepSecondsInRange(entry, day, now))
-    .filter((seconds) => seconds > 0)
-  const totalSleepSeconds = countedSleepSeconds.reduce((sum, seconds) => sum + seconds, 0)
+  const countedSleeps = countedSleepSeconds(loadedSleeps, day, now)
+  const totalSleepSeconds = countedSleeps.reduce((sum, seconds) => sum + seconds, 0)
 
   const maxSleepSeconds = Math.max(0, ...sleepEntries.map(sleepDurationSeconds))
   const maxVolumeMl = Math.max(
@@ -150,7 +148,7 @@ export function DailyTimeline({ date, title = 'Today', visibleKinds }: DailyTime
           </span>
           <div>
             <p className="history-summary-card-title">
-              Sleep <span className="history-summary-card-badge">{countedSleepSeconds.length}</span>
+              Sleep <span className="history-summary-card-badge">{countedSleeps.length}</span>
             </p>
             <p className="history-summary-card-line">{formatDuration(totalSleepSeconds)} total sleep</p>
           </div>

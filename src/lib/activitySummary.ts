@@ -32,17 +32,68 @@ function isInRange(iso: string, range: DateRange): boolean {
 }
 
 /**
- * A sleep's full length if the baby woke up within `range` (a running sleep: if `now` is in it,
- * counted up to `now`), else 0: sleeps are never split, they count on the day they end. The
- * app's one rule for a day's total sleep (Today recap, Summary, History, Trends).
+ * Longest awake gap between two sleeps that still makes them one stretch: a brief waking in the
+ * night (or a sleep logged in two parts, 20:00–22:00 then 22:00–06:00) is one night.
  */
-export function sleepSecondsInRange(entry: SleepEntry, range: DateRange, now: Date): number {
-  const end = entry.endedAt ? new Date(entry.endedAt).getTime() : now.getTime()
-  const endsInRange = entry.endedAt
-    ? end >= range.start.getTime() && end < range.end.getTime()
-    : end >= range.start.getTime() && end <= range.end.getTime()
-  if (!endsInRange) return 0
-  return Math.max(0, Math.round((end - new Date(entry.startedAt).getTime()) / 1000))
+export const SLEEP_CHAIN_GAP_MS = 15 * 60 * 1000
+
+function sleepEndMs(entry: SleepEntry, now: Date): number {
+  return entry.endedAt ? new Date(entry.endedAt).getTime() : now.getTime()
+}
+
+/**
+ * When the baby really woke up after each sleep: the end of the stretch of back-to-back sleeps
+ * it belongs to (a running one: `now`), keyed by sleep id.
+ */
+function stretchEnds(entries: SleepEntry[], now: Date): Map<string, { end: number; running: boolean }> {
+  const sorted = [...entries].sort((a, b) => new Date(a.startedAt).getTime() - new Date(b.startedAt).getTime())
+  const result = new Map<string, { end: number; running: boolean }>()
+  let stretch: SleepEntry[] = []
+  let stretchEnd = -Infinity
+  let running = false
+  const close = () => {
+    for (const entry of stretch) result.set(entry.id, { end: stretchEnd, running })
+  }
+  for (const entry of sorted) {
+    const start = new Date(entry.startedAt).getTime()
+    if (stretch.length > 0 && start - stretchEnd > SLEEP_CHAIN_GAP_MS) {
+      close()
+      stretch = []
+      stretchEnd = -Infinity
+      running = false
+    }
+    stretch.push(entry)
+    const end = sleepEndMs(entry, now)
+    if (end >= stretchEnd) {
+      stretchEnd = end
+      running = !entry.endedAt
+    }
+  }
+  close()
+  return result
+}
+
+/**
+ * Each sleep's full length if the baby woke up within `range` (a running sleep: if `now` is in
+ * it, counted up to `now`), else no entry: sleeps are never split, they count on the day they
+ * end. Back-to-back sleeps (see `SLEEP_CHAIN_GAP_MS`) count together, on the day the last one
+ * ends: 20:00–22:00 then 22:00–06:00 is ten hours on the morning. The app's one rule for a
+ * day's total sleep (Today recap, Summary, History).
+ */
+export function countedSleepSeconds(entries: SleepEntry[], range: DateRange, now: Date): number[] {
+  const ends = stretchEnds(entries, now)
+  const counted: number[] = []
+  for (const entry of entries) {
+    const stretch = ends.get(entry.id)
+    if (!stretch) continue
+    const inRange = stretch.running
+      ? stretch.end >= range.start.getTime() && stretch.end <= range.end.getTime()
+      : stretch.end >= range.start.getTime() && stretch.end < range.end.getTime()
+    if (!inRange) continue
+    const seconds = Math.max(0, Math.round((sleepEndMs(entry, now) - new Date(entry.startedAt).getTime()) / 1000))
+    if (seconds > 0) counted.push(seconds)
+  }
+  return counted
 }
 
 function uniqueValues(values: string[]): string[] {
@@ -68,9 +119,7 @@ export function buildActivitySummary(entries: SummaryEntries, range: DateRange, 
     rows.push({ id: 'solid', title: 'Solids', count: solids.length, lines: foods.length > 0 ? [foods.join(', ')] : [] })
   }
 
-  const sleeps = entries.sleep
-    .map((entry) => sleepSecondsInRange(entry, range, now))
-    .filter((seconds) => seconds > 0)
+  const sleeps = countedSleepSeconds(entries.sleep, range, now)
   if (sleeps.length > 0) {
     const totalSeconds = sleeps.reduce((sum, seconds) => sum + seconds, 0)
     rows.push({
@@ -126,7 +175,7 @@ export function buildTodayTotals(entries: SummaryEntries, range: DateRange, now:
     bottleMl: entries.feeding
       .filter((entry) => entry.type === 'bottle' && isInRange(entry.occurredAt, range))
       .reduce((sum, entry) => sum + (entry.volumeMl ?? 0), 0),
-    sleepSeconds: entries.sleep.reduce((sum, entry) => sum + sleepSecondsInRange(entry, range, now), 0),
+    sleepSeconds: countedSleepSeconds(entries.sleep, range, now).reduce((sum, seconds) => sum + seconds, 0),
     diapers: entries.diaper.filter((entry) => isInRange(entry.occurredAt, range)).length,
   }
 }
